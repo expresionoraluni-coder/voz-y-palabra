@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
 import ExportarGrupo from "./exportar-grupo";
 import { borrarReflexionCierreUnidad } from "./acciones-reflexiones";
 import type { EstudianteResumen } from "./grupo-estudiantes-panel";
@@ -17,6 +18,7 @@ import type {
 import { casoCalibracion } from "@/lib/calibracion-confianza";
 import { Card } from "@/components/ui/card";
 import { Input, Select } from "@/components/ui/field";
+import Boton from "@/components/ui/button";
 
 type Vista = "unidad" | "actividad";
 
@@ -68,6 +70,7 @@ export default function SeguimientoAprendizaje({
   const [pagina, setPagina] = useState(0);
   const [borrandoReflexion, setBorrandoReflexion] = useState<string | null>(null);
   const [errorReflexion, setErrorReflexion] = useState<string | null>(null);
+  const [avisoReflexion, setAvisoReflexion] = useState<string | null>(null);
 
   const actividadesDeUnidad = useMemo(
     () => actividades.filter((actividad) => actividad.unidad_id === unidadId).sort((a, b) => a.orden - b.orden),
@@ -108,8 +111,8 @@ export default function SeguimientoAprendizaje({
   const reflexionUnidadPorClave = useMemo(
     () => new Map(
       reflexiones
-        .filter((reflexion) => reflexion.momento === "cierre" && reflexion.unidad_id && !reflexion.actividad_id && reflexion.texto)
-        .map((reflexion) => [`${reflexion.estudiante_id}:${reflexion.unidad_id}`, reflexion.texto!]),
+        .filter((reflexion) => reflexion.momento === "cierre" && reflexion.unidad_id && !reflexion.actividad_id)
+        .map((reflexion) => [`${reflexion.estudiante_id}:${reflexion.unidad_id}`, reflexion]),
     ),
     [reflexiones],
   );
@@ -119,6 +122,28 @@ export default function SeguimientoAprendizaje({
   );
 
   const unidadSeleccionada = unidades.find((unidad) => unidad.id === unidadId);
+
+  async function borrarCierre(estudiante: EstudianteResumen) {
+    if (borrandoReflexion || !unidadSeleccionada) return;
+    const unidad = `Unidad ${unidadSeleccionada.orden}`;
+    if (!window.confirm(`¿Borrar el cierre de la ${unidad} de ${estudiante.nombre}? El estudiante tendrá que escribirlo de nuevo para continuar.`)) return;
+    setErrorReflexion(null);
+    setAvisoReflexion(null);
+    setBorrandoReflexion(estudiante.id);
+    try {
+      const resultado = await borrarReflexionCierreUnidad(grupoId, estudiante.id, unidadId);
+      if (!resultado.ok) {
+        setErrorReflexion(resultado.error);
+        return;
+      }
+      setAvisoReflexion(`Se borró el cierre de la ${unidad} de ${estudiante.nombre}.`);
+      router.refresh();
+    } catch {
+      setErrorReflexion("No pudimos borrar la reflexión. Intenta de nuevo.");
+    } finally {
+      setBorrandoReflexion(null);
+    }
+  }
 
   return (
     <section id="seguimiento" className="scroll-mt-20 flex flex-col gap-4 rounded-[1.7rem] border border-white/80 bg-white/80 p-4 shadow-[0_16px_34px_-28px_rgb(15_23_42/0.42)] backdrop-blur-sm dark:border-slate-800/80 dark:bg-slate-900/80 sm:p-5" aria-labelledby="seguimiento-titulo">
@@ -191,6 +216,11 @@ export default function SeguimientoAprendizaje({
           <div className="flex flex-col gap-4">
           {vista === "unidad" ? (
             <>
+              <Link href="/docente/dashboard#cierres-de-unidad" className="self-start text-sm font-semibold text-indigo-700 underline underline-offset-2 dark:text-indigo-300">
+                Borrar cierres de todos mis grupos
+              </Link>
+              {errorReflexion && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{errorReflexion}</p>}
+              {avisoReflexion && <p role="status" className="text-sm text-slate-700 dark:text-slate-300">{avisoReflexion}</p>}
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 1/5 equivale a 0 %, 5/5 a 100 %; hasta 25 puntos de diferencia se considera cercana.
               </p>
@@ -232,6 +262,14 @@ export default function SeguimientoAprendizaje({
                               <Link href={`/docente/estudiantes/${estudiante.id}`} className="text-indigo-700 underline decoration-indigo-200 underline-offset-2 hover:text-indigo-900 dark:text-indigo-300 dark:decoration-indigo-800">
                                 {estudiante.nombre}
                               </Link>
+                              {reflexion && (
+                                <div className="mt-1">
+                                  <Boton size="sm" variant="ghost" disabled={borrandoReflexion !== null} cargando={borrandoReflexion === estudiante.id} onClick={() => borrarCierre(estudiante)} aria-label={`Borrar cierre de ${estudiante.nombre}`} className="text-rose-700 hover:text-rose-800 dark:text-rose-300 dark:hover:text-rose-200">
+                                    <Trash2 className="size-4" aria-hidden="true" />
+                                    Borrar cierre
+                                  </Boton>
+                                </div>
+                              )}
                             </th>
                             <td className="px-3 py-3 text-slate-700 dark:text-slate-300">{confianza === null ? "Sin registro" : `${confianza}/5`}</td>
                             <td className="px-3 py-3 text-slate-700 dark:text-slate-300">
@@ -252,33 +290,7 @@ export default function SeguimientoAprendizaje({
                                   </div>
                                   <div>
                                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Reflexión de cierre</p>
-                                    <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">{reflexion || "Sin reflexión de cierre"}</p>
-                                    {reflexion && (
-                                      <button
-                                        type="button"
-                                        disabled={borrandoReflexion === estudiante.id}
-                                        onClick={async () => {
-                                          if (!window.confirm(`¿Borrar la reflexión de cierre de ${estudiante.nombre} para la Unidad ${unidadSeleccionada?.orden ?? ""}? El estudiante tendrá que escribirla de nuevo antes de avanzar.`)) return;
-                                          setErrorReflexion(null);
-                                          setBorrandoReflexion(estudiante.id);
-                                          try {
-                                            const resultado = await borrarReflexionCierreUnidad(grupoId, estudiante.id, unidadId);
-                                            if (!resultado.ok) {
-                                              setErrorReflexion(resultado.error);
-                                              return;
-                                            }
-                                            router.refresh();
-                                          } catch {
-                                            setErrorReflexion("No pudimos borrar la reflexión. Intenta de nuevo.");
-                                          } finally {
-                                            setBorrandoReflexion(null);
-                                          }
-                                        }}
-                                        className="mt-2 min-h-9 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                                      >
-                                        {borrandoReflexion === estudiante.id ? "Borrando…" : "Borrar cierre de unidad"}
-                                      </button>
-                                    )}
+                                    <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-300">{reflexion?.texto || (reflexion ? "Reflexión guardada sin texto" : "Sin reflexión de cierre")}</p>
                                   </div>
                                 </div>
                               </details>
@@ -290,7 +302,6 @@ export default function SeguimientoAprendizaje({
                   </table>
                 </div>
               )}
-              {errorReflexion && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{errorReflexion}</p>}
             </>
           ) : (
             <>

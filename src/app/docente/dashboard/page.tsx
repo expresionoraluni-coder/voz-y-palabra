@@ -10,6 +10,7 @@ import MetricCard from "@/components/ui/metric-card";
 import { revisarErrorConsulta } from "@/lib/revisar-error-consulta";
 import { obtenerUsuarioActual } from "@/lib/supabase/usuario-actual";
 import { calcularAvanceDeActividadesAbiertas } from "@/lib/avance-actividades-abiertas";
+import BorrarCierres from "./borrar-cierres";
 
 type EstudianteDashboard = {
   id: string;
@@ -229,6 +230,10 @@ export default async function DashboardDocente() {
           />
         </div>
       </section>
+
+      {Boolean(grupos?.length && unidades?.length) && (
+        <BorrarCierres unidades={(unidades ?? []).map(({ id, nombre, orden }) => ({ id, nombre, orden }))} />
+      )}
 
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
